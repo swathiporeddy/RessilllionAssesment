@@ -1,0 +1,74 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Concurrent;
+
+public class DataObject
+{
+	public int ID { get; set; }
+}
+
+public class Result
+{
+    public int DataID { get; set; }
+}
+public class GpuProcessor
+{
+    private readonly object _lock = new();
+
+    public Result ProcessData(DataObject data)
+    {
+        lock (_lock)
+        {
+            Thread.Sleep(1000); 
+            return new Result { DataID = data.ID };
+        }
+    }
+}
+public class DataProcessor: IDisposable
+{
+    private readonly BlockingCollection<(DataObject, TaskCompletionSource<Result>)> _queue = new();
+    private readonly GpuProcessor _gpuProcessor;
+    private readonly Task _processingTask;
+    private readonly CancellationTokenSource cts = new();
+
+    public DataProcessor(GpuProcessor gpuProcessor)
+    {
+        _processingTask = Task.Run(ProcessQueueAsync);
+    }
+
+    public Task<Result> ProcessAsync(DataObject data)
+    {
+        var tcs = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _queue.Add((data,tcs));
+        return tcs.Task;
+    }
+	private async Task ProcessQueueAsync()
+    {
+        foreach (var (data, tcs) in _queue.GetConsumingEnumerable(cts.Token))
+        {
+            try
+            {
+                var result = _gpuProcessor.ProcessData(data);
+                tcs.SetResult(result);
+            }
+            catch (Exception ex)
+            {
+                tcs.SetException(ex);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _queue.CompleteAdding();
+        cts.Cancel();
+        try {
+		_processingTask.Wait();
+		} 
+		catch { }
+        cts.Dispose();
+    }
+}
+					

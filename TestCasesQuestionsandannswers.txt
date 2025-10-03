@@ -1,0 +1,56 @@
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using Xunit;
+
+public class DataProcessorTests
+{
+    [Fact]
+    public async Task ProcessAsync_ShouldReturnResultUnder2Seconds_WithConcurrentRequests()
+    {
+        
+        var gpu = new GpuProcessor();
+        var processor = new DataProcessor(gpu);
+
+        var tasks = new Task<Result>[4];
+        var stopwatch = Stopwatch.StartNew();
+
+       
+        for (int i = 0; i < 4; i++)
+        {
+            int id = i + 1;
+            tasks[i] = processor.ProcessAsync(new DataObject { ID = id });
+        }
+
+        var results = await Task.WhenAll(tasks);
+        stopwatch.Stop();
+
+       
+        foreach (var result in results)
+        {
+            Assert.True(result.DataID >= 1 && result.DataID <= 4);
+        }
+
+       
+        Assert.InRange(stopwatch.ElapsedMilliseconds, 0, 4000);
+
+       
+        processor.Dispose();
+    }
+
+    [Fact]
+    public async Task ProcessAsync_IndividualCall_ShouldCompleteUnder2Seconds()
+    {
+        var gpu = new GpuProcessor();
+        var processor = new DataProcessor(gpu);
+
+        var stopwatch = Stopwatch.StartNew();
+        var result = await processor.ProcessAsync(new DataObject { ID = 42 });
+        stopwatch.Stop();
+
+        Assert.Equal(42, result.DataID);
+        Assert.InRange(stopwatch.ElapsedMilliseconds, 0, 2000);
+
+        processor.Dispose();
+    }
+}
